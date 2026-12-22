@@ -46,6 +46,7 @@ nav svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;st
 aside{display:flex;align-items:center;gap:6px;padding:9px 11px;margin:11px 0;font-size:12px;background:var(--paper);border:1px solid var(--line);border-radius:14px;color:var(--muted)}
 aside strong{margin-right:auto;font-size:21px;letter-spacing:-.7px;font-variant-numeric:tabular-nums;color:var(--plum)}
 aside button{min-height:36px;padding:7px 8px;font-size:11px}
+main.session-view{touch-action:pan-y pinch-zoom}.swipe-hint{margin:8px 0 0;text-align:center;font-size:11px;color:var(--muted)}
 main{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:17px;box-shadow:0 5px 16px #56314509;animation:arrive .24s ease-out}
 @keyframes arrive{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -417,6 +418,7 @@ function render() {
       btn('Précédent', 'prev') +
       btn(state.idx === last ? 'Bilan' : 'Suivant', 'next', 'active') +
       '</div>' +
+      '<p class="swipe-hint">‹ Balaye de gauche à droite pour revenir, de droite à gauche pour avancer ›</p>' +
       exerciseStatus(state.idx) +
       '<div class="actions">' +
       btn('Passer pour le moment', 'skip', 'quiet') +
@@ -505,7 +507,7 @@ function render() {
       btn('Exporter la sauvegarde', 'export', 'active') +
       '<label>Restaurer une sauvegarde JSON<input type="file" id="import" accept=".json,application/json"></label><p>Sur iPhone : Safari → Partager → Sur l’écran d’accueil.</p>';
   }
-  root.insertAdjacentHTML('beforeend', '<main>' + html + '</main>');
+  root.insertAdjacentHTML('beforeend', '<main'+(state.tab==='session'&&editIndex<0?' class="session-view"':'')+'>' + html + '</main>');
   if (state.tab === 'progress') drawChart();
   tick();
 }
@@ -742,6 +744,39 @@ root.addEventListener('click', ev => {
   save();
   render();
 });
+// Swipe navigation only on the exercise view, never on forms or interactive controls.
+let swipeStart = null;
+const swipeEligible = () => state.tab==='session' && editIndex<0;
+root.addEventListener('touchstart',ev=>{
+  swipeStart=null;
+  if(!swipeEligible() || ev.touches.length!==1 ||
+      !ev.target.closest('main.session-view') ||
+      ev.target.closest('input,textarea,select,button,label,a,[contenteditable]')) return;
+  const t=ev.touches[0];
+  // Leave native iOS edge gestures alone.
+  if(t.clientX<25 || t.clientX>window.innerWidth-25) return;
+  swipeStart={id:t.identifier,x:t.clientX,y:t.clientY,idx:state.idx};
+},{passive:true});
+root.addEventListener('touchmove',ev=>{
+  if(ev.touches.length!==1) swipeStart=null;
+},{passive:true});
+root.addEventListener('touchcancel',()=>{swipeStart=null;},{passive:true});
+root.addEventListener('touchend',ev=>{
+  const start=swipeStart;swipeStart=null;
+  if(!start||!swipeEligible()||state.idx!==start.idx||ev.touches.length) return;
+  const t=Array.from(ev.changedTouches).find(t=>t.identifier===start.id);
+  if(!t) return;
+  const dx=t.clientX-start.x,dy=t.clientY-start.y;
+  if(Math.abs(dx)<65||Math.abs(dx)<Math.abs(dy)*1.6) return;
+  if(dx<0) {
+    if(state.idx===last) state.tab='finish'; else state.idx++;
+  } else {
+    if(state.idx===first) return;
+    state.idx--;
+  }
+  save();render();
+  window.scrollTo({top:0,behavior:'auto'});
+},{passive:true});
 save();
 render();
 if ('serviceWorker' in navigator)
